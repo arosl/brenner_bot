@@ -39,6 +39,13 @@ tag's release. A tag without a release is never referenced (as
 `checksums.yaml` and runs it with `--skip-ntm`, since ACFS installs nhm
 itself.
 
+A push to `main` starts no workflow run either, so the fork's CI runs when
+dispatched: `gh workflow run test.yml --ref main`. Its red jobs at
+`v0.5.0-nhm.1` are upstream's (bead brenner_bot-z75m). Lint, CLI Tests
+(under the pinned Bun 1.1.38) and Unit Tests' coverage thresholds fail the
+same way on upstream's commit. The UBS job fails installing UBS, and E2E
+tests brennerbot.org, not the commit.
+
 Upstream's `AGENTS.md` (since `7aa890a`, 2026-11-01) bans GitHub Actions in
 upstream's repository and runs its CI and releases through DSR. The fork
 still releases through its own Actions as above, because the operator's sync
