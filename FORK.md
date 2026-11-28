@@ -47,10 +47,9 @@ same way on upstream's commit. The UBS job fails installing UBS, and E2E
 tests brennerbot.org, not the commit.
 
 Upstream's `AGENTS.md` (since `7aa890a`, 2026-11-01) bans GitHub Actions in
-upstream's repository and runs its CI and releases through DSR. The fork
-still releases through its own Actions as above, because the operator's sync
-of 2026-11-27 asked for that release path. Moving the fork to DSR is the
-operator's call (bead brenner_bot-8wa7).
+upstream's repository and runs its CI and releases through DSR. That policy
+is upstream's. The fork allows GitHub Actions and releases through them as
+above (operator, 2026-11-28).
 
 The change is a rename. nhm takes ntm's grammar for these two calls, so
 brenner's arguments stay as they are: `--ntm-args` (default
