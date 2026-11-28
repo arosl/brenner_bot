@@ -3,6 +3,16 @@ import Link from "next/link";
 import { type PathStatus, TutorialPathGrid } from "@/components/tutorial/TutorialPathCard";
 import { HeroBackground } from "@/components/ui/animated-element";
 import { CollapsibleCard } from "@/components/ui/collapsible";
+import {
+  AGENT_ASSISTED_PATH,
+  ARTIFACT_SECTIONS,
+  getAllAgentAssistedSteps,
+  getAllMultiAgentSteps,
+  getAllQuickStartSteps,
+  MULTI_AGENT_COCKPIT_PATH,
+  QUICK_START_PATH,
+  REVIEW_CHECKLIST_GROUPS,
+} from "@/lib/tutorial-data";
 import type { TutorialPath } from "@/lib/tutorial-types";
 
 export const metadata: Metadata = {
@@ -12,52 +22,56 @@ export const metadata: Metadata = {
 };
 
 // ============================================================================
-// Path Definitions
+// Path Definitions (derived from centralized @/lib/tutorial-data)
 // ============================================================================
 
-const tutorialPaths: TutorialPath[] = [
+const quickStartSteps = getAllQuickStartSteps();
+const agentAssistedSteps = getAllAgentAssistedSteps();
+const multiAgentSteps = getAllMultiAgentSteps();
+
+export const tutorialPaths: TutorialPath[] = [
   {
-    id: "quick-start",
-    title: "Quick Start",
+    id: QUICK_START_PATH.id,
+    title: QUICK_START_PATH.title,
     description:
       "Apply the Brenner method to your research question in 30 minutes. No special setup required — just your browser and curiosity.",
-    estimatedDuration: "~30 min",
-    difficulty: "beginner",
+    estimatedDuration: QUICK_START_PATH.estimatedDuration,
+    difficulty: QUICK_START_PATH.difficulty,
     audience: "Curious researchers, first-timers",
     prerequisites: ["git", "terminal basics", "bun"],
-    totalSteps: 7,
-    available: true,
-    href: "/tutorial/quick-start",
+    totalSteps: quickStartSteps.length,
+    available: QUICK_START_PATH.available,
+    href: QUICK_START_PATH.href,
   },
   {
-    id: "agent-assisted",
+    id: AGENT_ASSISTED_PATH.id,
     title: "Agent-Assisted Research",
     description:
-      "Let your AI coding agent learn and apply the methodology alongside you. The highest-leverage path for power users.",
-    estimatedDuration: "~45 min",
-    difficulty: "intermediate",
+      "Install the /brennerbot-with-ntm skill via jsm and let your AI coding agent run the 10-phase Brenner Loop alongside you.",
+    estimatedDuration: AGENT_ASSISTED_PATH.estimatedDuration,
+    difficulty: AGENT_ASSISTED_PATH.difficulty,
     audience: "Power users with Claude Code or Codex",
-    prerequisites: ["Claude Max or GPT Pro subscription"],
-    totalSteps: 8,
-    available: true,
-    href: "/tutorial/agent-assisted",
+    prerequisites: ["Claude Max or GPT Pro subscription", "jsm (optional)"],
+    totalSteps: agentAssistedSteps.length,
+    available: AGENT_ASSISTED_PATH.available,
+    href: AGENT_ASSISTED_PATH.href,
   },
   {
-    id: "multi-agent-cockpit",
-    title: "Multi-Agent Cockpit",
+    id: MULTI_AGENT_COCKPIT_PATH.id,
+    title: MULTI_AGENT_COCKPIT_PATH.title,
     description:
-      "Orchestrate a research group with Claude, GPT, and Gemini working in parallel via Agent Mail. Full infrastructure setup.",
-    estimatedDuration: "~2 hours",
-    difficulty: "advanced",
+      "Orchestrate a research group with Claude, Codex, and Gemini working in parallel via ntm (Named Tmux Manager), /brennerbot-with-ntm pipelines, and Agent Mail.",
+    estimatedDuration: MULTI_AGENT_COCKPIT_PATH.estimatedDuration ?? "~2 hours",
+    difficulty: MULTI_AGENT_COCKPIT_PATH.difficulty,
     audience: "Advanced practitioners",
-    prerequisites: ["All three CLI agents", "ntm", "Agent Mail"],
-    totalSteps: 10,
-    available: true,
-    href: "/tutorial/multi-agent",
+    prerequisites: ["All three CLI agents", "ntm + /brennerbot-with-ntm", "Agent Mail"],
+    totalSteps: multiAgentSteps.length,
+    available: MULTI_AGENT_COCKPIT_PATH.available ?? true,
+    href: MULTI_AGENT_COCKPIT_PATH.href ?? "/tutorial/multi-agent",
   },
 ];
 
-// Default status for all paths (in a real app, this would come from localStorage/API)
+// Initial SSR status for all paths (TutorialPathGrid hydrates in_progress/completed from localStorage)
 const defaultPathStatus: Record<string, PathStatus> = {
   "quick-start": "available",
   "agent-assisted": "available",
@@ -77,7 +91,12 @@ const faqItems: FAQItem[] = [
   {
     question: "Which path is right for me?",
     answer:
-      "Start with Quick Start if you're new. It requires no special setup and gives you a taste of the methodology. Move to Agent-Assisted if you already use Claude Code or Codex — it's the highest-leverage path. Only choose Multi-Agent if you're ready to run persistent infrastructure.",
+      "Start with Quick Start if you're new. It requires no special setup and gives you a taste of the methodology. Move to Agent-Assisted if you already use Claude Code or Codex — installing /brennerbot-with-ntm via jsm makes it the highest-leverage single-agent path. Choose Multi-Agent Cockpit when you want parallel Claude + Codex + Gemini sessions orchestrated via ntm and Agent Mail.",
+  },
+  {
+    question: "What is /brennerbot-with-ntm and how do I install it?",
+    answer:
+      "The /brennerbot-with-ntm skill (installed via jeffreys-skills.md / jsm) packages the mandatory 10-phase Brenner Loop, all 15+1 cognitive operators, 6 execution modes, and 6 declarative ntm YAML pipelines so your coding agents can execute the method automatically.",
   },
   {
     question: "What if I get stuck?",
@@ -133,7 +152,7 @@ export default function TutorialPage() {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
               <span className="relative inline-flex rounded-full size-2 bg-primary"></span>
             </span>
-            Interactive Tutorial
+            Interactive Tutorial • Powered by /brennerbot-with-ntm &amp; ntm
           </div>
 
           <h1 className="text-3xl sm:text-4xl lg:text-6xl font-bold tracking-tight animate-fade-in-up stagger-1">
@@ -183,6 +202,64 @@ export default function TutorialPage() {
           pathStatus={defaultPathStatus}
           recommendedPathId="quick-start"
         />
+
+        {/* Fast-Track /brennerbot-with-ntm Callout */}
+        <div className="max-w-4xl mx-auto mt-6 rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] via-card to-accent/[0.04] p-5 sm:p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold text-primary">
+                <span>⚡ FAST-TRACK SKILL</span>
+                <span>•</span>
+                <span>jeffreys-skills.md + ntm</span>
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-foreground">
+                Using Claude Code or Codex? Install{" "}
+                <code className="font-mono text-primary">/brennerbot-with-ntm</code>
+              </h3>
+              <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl leading-relaxed">
+                Install the skill via <code className="font-mono text-foreground">jsm</code> and pair
+                it with <code className="font-mono text-foreground">ntm</code> (Named Tmux Manager)
+                to run the 10-phase Brenner Loop, 15+1 operators, and 6 YAML pipelines directly from
+                your terminal.
+              </p>
+            </div>
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-4 py-3 font-mono text-xs text-emerald-400 shrink-0">
+              <div>$ jsm install brennerbot-with-ntm</div>
+              <div className="text-zinc-400">$ ntm spawn brenner-rs --cc=2 --cod=1 --gmi=1</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Curriculum & Deliverable Blueprint */}
+      <section
+        data-testid="tutorial-curriculum-blueprint"
+        className="max-w-4xl mx-auto space-y-6 px-4 sm:px-0"
+      >
+        <div className="text-center space-y-2">
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            What You Build: Compiled Artifact &amp; Review Rubric
+          </h2>
+          <p className="text-sm text-muted-foreground max-w-2xl mx-auto">
+            Every tutorial path culminates in a structured Brenner research artifact verified
+            against {REVIEW_CHECKLIST_GROUPS.length} rubric domains.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {ARTIFACT_SECTIONS.map((sec) => (
+            <div
+              key={sec.name}
+              className="rounded-xl border border-border bg-card p-4 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">{sec.name}</span>
+                <span className="text-xs font-mono text-primary">{sec.operator}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{sec.description}</p>
+            </div>
+          ))}
+        </div>
       </section>
 
       {/* FAQ Section */}

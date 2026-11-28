@@ -39,6 +39,12 @@ tag's release. A tag without a release is never referenced (as
 `checksums.yaml` and runs it with `--skip-ntm`, since ACFS installs nhm
 itself.
 
+Upstream's `AGENTS.md` (since `7aa890a`, 2026-11-01) bans GitHub Actions in
+upstream's repository and runs its CI and releases through DSR. The fork
+still releases through its own Actions as above, because the operator's sync
+of 2026-11-27 asked for that release path. Moving the fork to DSR is the
+operator's call (bead brenner_bot-8wa7).
+
 The change is a rename. nhm takes ntm's grammar for these two calls, so
 brenner's arguments stay as they are: `--ntm-args` (default
 `--cc=1 --cod=1 --agy=1`) still passes straight to `spawn`. nhm records these
@@ -81,6 +87,9 @@ A change to this list gets a bead first, so the delta stays listed.
 
 ## Syncing with upstream
 
+Last merge: upstream `6421d80` (v0.5.0, 2026-11-21), merged on 2026-11-28
+and released as `v0.5.0-nhm.1`. The delta above did not change.
+
 Merge in a worktree, never in the checkout where br runs: when upstream
 changes its bead files, the merge writes them over the local bead queue.
 
@@ -89,6 +98,7 @@ git fetch upstream
 git worktree add --detach <scratch>/brenner-sync main
 cd <scratch>/brenner-sync && bun install --frozen-lockfile
 git merge --no-commit upstream/main   # keep this file and the delta above; resolve by hand
+git checkout --ours .beads/.gitignore && git add .beads/.gitignore   # if upstream changed it
 git rm --cached -r --ignore-unmatch .beads ':!.beads/.gitignore'   # if the merge brought bead files in
 bun test brenner.test.ts
 git commit

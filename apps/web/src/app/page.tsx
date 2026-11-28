@@ -1,5 +1,9 @@
 import Link from "next/link";
+import { GetStartedSection } from "@/components/home/get-started-section";
+import { NtmSkillShowcase } from "@/components/home/ntm-skill-showcase";
+import { QualityAssuranceSection } from "@/components/home/quality-assurance-section";
 import { StatsSection } from "@/components/home/stats-section";
+import { TechnicalArchitectureSection } from "@/components/home/technical-architecture-section";
 import { Jargon } from "@/components/jargon";
 import { WhatIsThis } from "@/components/onboarding/WhatIsThis";
 import { HeroBackground } from "@/components/ui/animated-element";
@@ -59,16 +63,6 @@ const ArrowRightIcon = () => (
   </svg>
 );
 
-const AcademicCapIcon = () => (
-  <svg className="size-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5"
-    />
-  </svg>
-);
-
 const LightbulbIcon = () => (
   <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
     <path
@@ -85,16 +79,6 @@ const ShieldIcon = () => (
       strokeLinecap="round"
       strokeLinejoin="round"
       d="M12 3.75l7.5 3v5.57c0 4.418-3.24 8.415-7.5 9.93-4.26-1.515-7.5-5.512-7.5-9.93V6.75l7.5-3z"
-    />
-  </svg>
-);
-
-const LockIcon = () => (
-  <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M16.5 10.5V8.25a4.5 4.5 0 00-9 0v2.25m-1.5 0h12a1.5 1.5 0 011.5 1.5v7.5a1.5 1.5 0 01-1.5 1.5h-12a1.5 1.5 0 01-1.5-1.5v-7.5a1.5 1.5 0 011.5-1.5z"
     />
   </svg>
 );
@@ -120,23 +104,22 @@ const SearchIcon = () => (
   </svg>
 );
 
-const ChecklistIcon = () => (
-  <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9 6.75h9M9 12h9M9 17.25h9" />
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M4.5 6.75l1.5 1.5 2.5-2.5M4.5 12l1.5 1.5 2.5-2.5M4.5 17.25l1.5 1.5 2.5-2.5"
-    />
-  </svg>
-);
-
 const AlertIcon = () => (
   <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
     <path
       strokeLinecap="round"
       strokeLinejoin="round"
       d="M12 9v4m0 4h.01M10.29 3.86l-8 13.86a1.5 1.5 0 001.3 2.28h16.82a1.5 1.5 0 001.3-2.28l-8-13.86a1.5 1.5 0 00-2.62 0z"
+    />
+  </svg>
+);
+
+const AcademicCapIcon = () => (
+  <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5"
     />
   </svg>
 );
@@ -312,82 +295,6 @@ const workflowCallouts = [
   },
 ];
 
-const hygieneFeatures = [
-  {
-    title: "Coach Mode",
-    description: "Guided checkpoints, inline explanations, and Brenner quotes as you work.",
-    highlights: ["Beginner → Expert", "Contextual feedback"],
-    icon: <AcademicCapIcon />,
-    accent: "text-emerald-600",
-  },
-  {
-    title: "Prediction Lock",
-    description: "Lock outcomes before results arrive to eliminate hindsight bias.",
-    highlights: ["Immutable predictions", "Audit trail"],
-    icon: <LockIcon />,
-    accent: "text-primary",
-  },
-  {
-    title: "Calibration Tracking",
-    description: "Brier score, overconfidence bias, and domain-level accuracy trends.",
-    highlights: ["Confidence scorecard", "Bias alerts"],
-    icon: <GaugeIcon />,
-    accent: "text-sky-600",
-  },
-  {
-    title: "Confound Detection",
-    description: "Domain-specific confounds flagged with targeted prompting questions.",
-    highlights: ["8 research domains", "Automatic prompts"],
-    icon: <SearchIcon />,
-    accent: "text-amber-600",
-  },
-  {
-    title: "Artifact Linting",
-    description: "50+ rules enforcing third alternatives, potency controls, and citation hygiene.",
-    highlights: ["Structural checks", "Citation validation"],
-    icon: <ChecklistIcon />,
-    accent: "text-purple-600",
-  },
-];
-
-const predictionLockSteps = [
-  "Design test",
-  "Enter predictions",
-  "Lock outcomes",
-  "Run experiment",
-  "Compare results",
-];
-
-const confoundDomains = [
-  "Psychology",
-  "Epidemiology",
-  "Economics",
-  "Biology",
-  "Sociology",
-  "Neuroscience",
-  "Computer Science",
-  "General",
-];
-
-const hygieneComparisonRows = [
-  {
-    without: "Predictions revised after results are known",
-    with: "Predictions locked before execution",
-  },
-  {
-    without: "Confounds discovered in peer review",
-    with: "Confounds flagged during design",
-  },
-  {
-    without: "Vague hypotheses survive unchanged",
-    with: "Unfalsifiable language is blocked",
-  },
-  {
-    without: "Overconfidence goes untracked",
-    with: "Calibration metrics stay visible",
-  },
-];
-
 const discoveryFeatures = [
   {
     title: "Hypothesis Similarity Search",
@@ -499,12 +406,18 @@ const coreOperators = [
 ];
 
 const extendedOperators = [
-  { symbol: "↑", name: "Amplify", description: "Use selection, dominance, regime switches" },
-  { symbol: "◊", name: "Paradox-hunt", description: "Use contradictions as beacons" },
-  { symbol: "⊕", name: "Cross-domain", description: "Import tools from other fields" },
-  { symbol: "∿", name: "Dephase", description: "Work out of phase with fashion" },
-  { symbol: "†", name: "Theory-kill", description: "Drop hypotheses when the world says no" },
-  { symbol: "⌂", name: "Materialize", description: "What would I see if this were true?" },
+  { symbol: "◊", name: "Paradox-Hunt", description: "Use contradictions and anomalies as beacons" },
+  { symbol: "𝓛", name: "Recode", description: "Change representation to expose hidden invariants" },
+  { symbol: "≡", name: "Invariant-Extract", description: "Find what survives across transformations" },
+  { symbol: "↑", name: "Amplify", description: "Use selection, dominance, and regime switches" },
+  { symbol: "⌂", name: "Materialize", description: "Compile theory into a concrete decision procedure" },
+  { symbol: "🔧", name: "DIY-Bricolage", description: "Build the minimal instrument yourself now" },
+  { symbol: "🤝", name: "Adversarial-Collab", description: "Cross-family debate before consensus" },
+  { symbol: "ΔE", name: "Exception-Quarantine", description: "Isolate anomalies without ad-hoc patching" },
+  { symbol: "†", name: "Theory-Kill", description: "Drop hypotheses immediately when falsified" },
+  { symbol: "∿", name: "Dephase", description: "Work out of phase with prevailing fashion" },
+  { symbol: "⊙", name: "Self-Reflect", description: "Audit methodology drift and cognitive bias" },
+  { symbol: "⤴", name: "Quickie-Pilot", description: "Run a cheap 10-minute probe before full test" },
 ];
 
 const plainEnglishSteps = [
@@ -527,7 +440,7 @@ export default function Home() {
   const labModeEnabled = labModeValue === "1" || labModeValue === "true";
 
   return (
-    <div className="space-y-12 sm:space-y-16 lg:space-y-24 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
+    <div className="space-y-12 sm:space-y-16 lg:space-y-24 pb-[calc(8.5rem+env(safe-area-inset-bottom))] sm:pb-0">
       {/* Hero Section */}
       <HeroBackground
         showOrbs
@@ -539,12 +452,21 @@ export default function Home() {
         <div className="py-10 sm:py-12 lg:py-20 px-4 sm:px-6">
           <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
             <div className="space-y-6 text-center lg:text-left">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs sm:text-sm font-medium animate-fade-in">
-                <span className="relative flex size-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                  <span className="relative inline-flex rounded-full size-2 bg-primary"></span>
-                </span>
-                BrennerBot Lab Mode
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs sm:text-sm font-medium animate-fade-in">
+                  <span className="relative flex size-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                    <span className="relative inline-flex rounded-full size-2 bg-primary"></span>
+                  </span>
+                  BrennerBot Lab Mode
+                </div>
+                <a
+                  href="#brennerbot-with-ntm"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-primary/30 bg-background/80 text-xs sm:text-sm font-mono font-medium text-foreground hover:border-primary transition-colors"
+                >
+                  <span className="text-primary font-bold">/brennerbot-with-ntm</span>
+                  <span className="text-muted-foreground">+ NTM</span>
+                </a>
               </div>
 
               <div className="space-y-3">
@@ -558,37 +480,62 @@ export default function Home() {
               </div>
 
               <p className="max-w-2xl mx-auto lg:mx-0 text-base sm:text-lg lg:text-xl text-muted-foreground leading-relaxed animate-fade-in-up stagger-2">
-                Coordinate Claude, GPT, and Gemini in structured debates. Run 11-phase research
-                sessions that produce hypothesis slates, discriminative tests, and evidence trails.
-                Prevent hindsight bias, unfalsifiable claims, and sloppy reasoning in one command.
+                Coordinate Claude, GPT, and Gemini in structured debates via{" "}
+                <strong className="text-foreground">NTM</strong> and{" "}
+                <strong className="text-foreground">Agent Mail</strong>. Run 10-phase falsification
+                loops with the <code className="font-mono text-sm text-primary">/brennerbot-with-ntm</code>{" "}
+                skill that produce hypothesis slates, discriminative tests, and auditable evidence
+                trails.
               </p>
 
-              <div className="grid gap-4 sm:gap-5 sm:grid-cols-[1.1fr_0.9fr] items-start">
+              <div className="grid gap-4 sm:gap-5 sm:grid-cols-[1.15fr_0.85fr] items-start text-left">
                 <div
                   id="install"
-                  className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 sm:px-5 sm:py-5 shadow-sm"
+                  className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 sm:px-5 sm:py-5 shadow-sm space-y-3"
                 >
-                  <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                    <span>Quick Install</span>
-                    <CopyButton
-                      text="curl -fsSL https://brennerbot.org/install.sh | bash"
-                      variant="ghost"
-                      size="sm"
-                      label="Copy install command"
-                      showPreview={false}
-                    />
+                  <div>
+                    <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-muted-foreground">
+                      <span>1. CLI Quick Install</span>
+                      <CopyButton
+                        text="curl -fsSL https://brennerbot.org/install.sh | bash"
+                        variant="ghost"
+                        size="sm"
+                        label="Copy CLI install command"
+                        showPreview={false}
+                      />
+                    </div>
+                    <code className="mt-2 block rounded-xl bg-muted/60 px-3 py-2 text-xs font-mono text-foreground overflow-x-auto">
+                      curl -fsSL https://brennerbot.org/install.sh | bash
+                    </code>
                   </div>
-                  <code className="mt-3 block rounded-xl bg-muted/60 px-3 py-2 text-xs sm:text-sm font-mono text-foreground">
-                    curl -fsSL https://brennerbot.org/install.sh | bash
-                  </code>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Options: <span className="text-foreground">--easy-mode</span>,{" "}
-                    <span className="text-foreground">--verify</span>,{" "}
-                    <span className="text-foreground">--system</span>
-                  </p>
+
+                  <div className="pt-2 border-t border-border/60">
+                    <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-primary">
+                      <span>2. Skill + NTM Swarm (jsm)</span>
+                      <CopyButton
+                        text="jsm install brennerbot-with-ntm ntm vibing-with-ntm agent-mail"
+                        variant="ghost"
+                        size="sm"
+                        label="Copy jsm skill install command"
+                        showPreview={false}
+                      />
+                    </div>
+                    <code className="mt-2 block rounded-xl bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-100 overflow-x-auto">
+                      jsm install brennerbot-with-ntm ntm vibing-with-ntm agent-mail
+                    </code>
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Powered by{" "}
+                      <a
+                        href="#brennerbot-with-ntm"
+                        className="text-primary font-medium hover:underline"
+                      >
+                        jeffreys-skills.md &amp; Dicklesworthstone/ntm
+                      </a>
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2.5">
                   <Link
                     href="/tutorial"
                     className="group inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary text-primary-foreground font-medium shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
@@ -596,26 +543,35 @@ export default function Home() {
                     Get Started
                     <ArrowRightIcon />
                   </Link>
-                  <Link
-                    href="/method"
-                    className="group inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-border bg-card text-foreground font-medium shadow-sm hover:shadow-md hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
+                  <a
+                    href="#brennerbot-with-ntm"
+                    className="group inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-primary/30 bg-primary/5 text-foreground font-medium shadow-sm hover:shadow-md hover:border-primary/60 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
                   >
-                    Read the Method
+                    Explore /brennerbot-with-ntm
                     <ArrowRightIcon />
-                  </Link>
-                  <Link
-                    href="/distillations"
-                    className="group inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-border bg-card text-foreground font-medium shadow-sm hover:shadow-md hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
-                  >
-                    View Distillations
-                    <ArrowRightIcon />
-                  </Link>
+                  </a>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      href="/method"
+                      className="group inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium shadow-sm hover:shadow-md hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
+                    >
+                      Read the Method
+                      <ArrowRightIcon />
+                    </Link>
+                    <Link
+                      href="/distillations"
+                      className="group inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium shadow-sm hover:shadow-md hover:border-primary/30 hover:-translate-y-0.5 transition-all active:scale-[0.98] touch-manipulation"
+                    >
+                      View Distillations
+                      <ArrowRightIcon />
+                    </Link>
+                  </div>
                   <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
                     <span className="rounded-full border border-border/70 bg-background px-3 py-1">
                       Locked predictions
                     </span>
                     <span className="rounded-full border border-border/70 bg-background px-3 py-1">
-                      Structured debates
+                      NTM Swarm Pipelines
                     </span>
                     <span className="rounded-full border border-border/70 bg-background px-3 py-1">
                       Auditable artifacts
@@ -628,39 +584,40 @@ export default function Home() {
             <div className="relative">
               <div className="absolute -top-6 -left-4 size-20 rounded-full bg-primary/20 blur-2xl" />
               <div className="absolute -bottom-8 right-2 size-24 rounded-full bg-accent/20 blur-2xl" />
-              <div className="relative rounded-3xl border border-border/70 bg-card/80 p-5 sm:p-6 shadow-lg">
+              <div className="relative rounded-3xl border border-border/70 bg-card/85 p-5 sm:p-6 shadow-lg">
                 <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                  <span>Agent Constellation</span>
-                  <span>11-phase loop</span>
+                  <span>NTM Agent Constellation</span>
+                  <span className="text-primary font-mono">10-phase loop</span>
                 </div>
                 <div className="mt-5 space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-3 text-sm font-medium">
-                      <span className="text-foreground">Hypothesis Generator</span>
-                      <span className="text-muted-foreground">GPT</span>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-2.5 text-sm font-medium">
+                      <span className="text-foreground">Proposer &amp; Investigator</span>
+                      <span className="font-mono text-xs text-muted-foreground">Claude + Codex</span>
                     </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-3 text-sm font-medium">
-                      <span className="text-foreground">Test Designer</span>
-                      <span className="text-muted-foreground">Claude</span>
+                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-2.5 text-sm font-medium">
+                      <span className="text-foreground">Devil&apos;s-Advocate Critic</span>
+                      <span className="font-mono text-xs text-muted-foreground">Gemini + Codex</span>
                     </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-3 text-sm font-medium">
-                      <span className="text-foreground">Adversarial Critic</span>
-                      <span className="text-muted-foreground">Gemini</span>
+                    <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-2.5 text-sm font-medium">
+                      <span className="text-foreground">Synthesizer &amp; Adjudicator</span>
+                      <span className="font-mono text-xs text-muted-foreground">Claude + AGY</span>
                     </div>
                   </div>
                   <div className="flex items-center justify-center">
                     <FlowArrowIcon />
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-primary/10 via-background to-accent/10 px-4 py-4">
+                  <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-primary/10 via-background to-accent/10 px-4 py-3.5">
                     <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                      Unified Artifact
+                      Triangulated Artifacts
                     </p>
-                    <p className="mt-2 text-sm text-foreground">
-                      Hypothesis slate / Discriminative tests / Evidence ledger
+                    <p className="mt-1.5 text-sm text-foreground font-medium">
+                      by_cc.md + by_cod.md + by_agy.md &rarr; disagreement_register.md &rarr;
+                      meta_synthesis.md
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-                    Threaded Agent Mail → deterministic merge → human approval gate
+                  <div className="rounded-2xl border border-border/70 bg-muted/40 px-4 py-2.5 text-xs font-mono text-muted-foreground">
+                    ntm pipeline run brennerbot-squad.yaml &rarr; HANDBACK.md
                   </div>
                 </div>
               </div>
@@ -671,6 +628,9 @@ export default function Home() {
 
       {/* What Is This? - First-time visitor onboarding */}
       <WhatIsThis className="px-4 sm:px-0" />
+
+      {/* /brennerbot-with-ntm + NTM + jeffreys-skills.md Interactive Showcase */}
+      <NtmSkillShowcase />
 
       {/* Tutorial CTA - Primary discovery mechanism for tutorials */}
       <section className="px-4 sm:px-0 animate-fade-in-up">
@@ -1110,190 +1070,8 @@ brenner session compile --thread-id RS-20260105`}</code>
         </div>
       </section>
 
-      {/* Research Hygiene Section */}
-      <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/60 bg-gradient-to-br from-foreground/5 via-background to-muted/40 p-6 sm:p-10 lg:p-12 shadow-lg">
-        <div className="absolute top-0 left-0 -mt-8 -ml-10 size-40 sm:size-56 bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-0 right-0 -mb-10 -mr-12 size-36 sm:size-48 bg-primary/10 rounded-full blur-3xl" />
-
-        <div className="relative space-y-8 sm:space-y-10">
-          <div className="text-center space-y-3">
-            <p className="text-xs sm:text-sm uppercase tracking-[0.3em] text-muted-foreground">
-              Research Hygiene
-            </p>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight">
-              Built-In Guardrails for Rigorous Science
-            </h2>
-            <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto">
-              The system blocks common failure modes: hindsight bias, unfalsifiable hypotheses,
-              ignored confounds, and overconfidence. Rigor is enforced before you waste a week.
-            </p>
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="grid gap-4 sm:grid-cols-2">
-              {hygieneFeatures.map((feature) => (
-                <div
-                  key={feature.title}
-                  className="rounded-2xl border border-border/70 bg-background/80 p-5 shadow-sm"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex size-11 items-center justify-center rounded-xl bg-muted ${feature.accent}`}
-                    >
-                      {feature.icon}
-                    </div>
-                    <div>
-                      <h3 className="text-base font-semibold text-foreground">{feature.title}</h3>
-                      <p className="text-xs text-muted-foreground">{feature.description}</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {feature.highlights.map((item) => (
-                      <span
-                        key={item}
-                        className="inline-flex items-center rounded-full border border-border/70 bg-card px-3 py-1 text-[11px] text-muted-foreground"
-                      >
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-base font-semibold text-foreground">
-                    Prediction Lock Timeline
-                  </h4>
-                  <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                    No hindsight
-                  </span>
-                </div>
-                <div className="mt-4 space-y-3">
-                  {predictionLockSteps.map((step, index) => (
-                    <div key={step} className="flex items-center gap-3">
-                      <div
-                        className={`flex size-8 items-center justify-center rounded-full border text-xs font-semibold ${
-                          index === 2
-                            ? "border-primary/40 bg-primary text-primary-foreground"
-                            : "border-border/70 bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {index + 1}
-                      </div>
-                      <p className="text-sm text-foreground">{step}</p>
-                      {index === 2 && (
-                        <span className="ml-auto text-[11px] uppercase tracking-[0.2em] text-primary">
-                          Locked
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-base font-semibold text-foreground">Confound Detection</h4>
-                  <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                    8 domains
-                  </span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {confoundDomains.map((domain) => (
-                    <span
-                      key={domain}
-                      className="inline-flex items-center rounded-full border border-border/70 bg-card px-3 py-1 text-[11px] text-muted-foreground"
-                    >
-                      {domain}
-                    </span>
-                  ))}
-                </div>
-                <div className="mt-4 space-y-2 text-xs text-muted-foreground">
-                  <div className="rounded-lg border border-border/70 bg-background px-3 py-2">
-                    Selection bias detected - how will you ensure random sampling?
-                  </div>
-                  <div className="rounded-lg border border-border/70 bg-background px-3 py-2">
-                    Reverse causation possible - can you establish temporal order?
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-base font-semibold text-foreground">Calibration + Linting</h4>
-                  <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                    Scorecard
-                  </span>
-                </div>
-                <div className="mt-4 space-y-3">
-                  <div className="space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      Calibration curve (last 10 tests)
-                    </p>
-                    <div className="flex items-end gap-1 h-14">
-                      {[40, 55, 62, 70, 78, 66, 74, 81, 88, 92].map((value, index) => (
-                        <div
-                          key={`${value}-${index}`}
-                          className="flex-1 rounded-sm bg-primary/30"
-                          style={{ height: `${value}%` }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border/70 bg-card px-3 py-2 text-xs text-muted-foreground space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span>Third alternative present</span>
-                      <span className="text-success font-medium">Pass</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Potency control defined</span>
-                      <span className="text-success font-medium">Pass</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Citation anchors</span>
-                      <span className="text-amber-600 font-medium">Review</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border/70 bg-background/80 overflow-hidden">
-            <div className="grid gap-0 md:grid-cols-2">
-              <div className="p-4 sm:p-5 bg-muted/40">
-                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                  Without Guardrails
-                </p>
-                <div className="mt-3 space-y-3 text-sm text-muted-foreground">
-                  {hygieneComparisonRows.map((row) => (
-                    <div key={row.without} className="flex items-start gap-2">
-                      <span className="mt-1 size-2 rounded-full bg-muted-foreground/40" />
-                      <span>{row.without}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="p-4 sm:p-5 bg-primary/5">
-                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                  With BrennerBot
-                </p>
-                <div className="mt-3 space-y-3 text-sm text-foreground">
-                  {hygieneComparisonRows.map((row) => (
-                    <div key={row.with} className="flex items-start gap-2">
-                      <span className="mt-1 size-2 rounded-full bg-primary" />
-                      <span>{row.with}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Quality Assurance & Research Hygiene Section */}
+      <QualityAssuranceSection />
 
       {/* Discovery & Intelligence Section */}
       <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/60 bg-gradient-to-br from-primary/5 via-background to-emerald-500/5 p-6 sm:p-10 lg:p-12 shadow-lg">
@@ -1593,7 +1371,9 @@ brenner session compile --thread-id RS-20260105`}</code>
             <summary className="flex items-center justify-between p-4 sm:p-5 cursor-pointer list-none">
               <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold text-foreground">Extended Operators</span>
-                <span className="text-xs text-muted-foreground">6 more patterns</span>
+                <span className="text-xs text-muted-foreground">
+                  12 more cognitive &amp; epistemic patterns
+                </span>
               </div>
               <span className="text-muted-foreground group-open:rotate-180 transition-transform">
                 <svg
@@ -1692,6 +1472,9 @@ const result = brennerPipeline(hypothesis, context);`}</code>
         </section>
       )}
 
+      {/* Technical Architecture Section */}
+      <TechnicalArchitectureSection />
+
       {/* Stats/Info Section */}
       <StatsSection />
 
@@ -1716,11 +1499,14 @@ const result = brennerPipeline(hypothesis, context);`}</code>
         </blockquote>
       </section>
 
-      {/* Mobile Sticky CTA */}
-      <div className="sm:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-40">
+      {/* Get Started & Conversion Section */}
+      <GetStartedSection />
+
+      {/* Mobile Sticky CTA - positioned cleanly above the 64px BottomNav */}
+      <div className="sm:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-4 z-40">
         <Link
           href="/tutorial"
-          className="group inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-all active:scale-[0.99] touch-manipulation"
+          className="group inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-all active:scale-[0.99] touch-manipulation"
         >
           Start the Tutorial
           <ArrowRightIcon />

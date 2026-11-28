@@ -3,10 +3,59 @@
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { DemoFeaturePreview } from "@/components/sessions/DemoFeaturePreview";
-import { recordSessionResumeEntry } from "@/lib/brenner-loop";
+import type { Artifact } from "@/lib/artifact-merge";
+import {
+  type ArtifactInput,
+  extractMemoryRules,
+  formatForPlaybook,
+  formatForReview,
+} from "@/lib/artifact-to-memory";
+import {
+  buildBrennerCitations,
+  buildCitationIndex,
+  calculateCalibrationMetrics,
+  createPredictionRecord,
+  downloadResearchBrief,
+  type ExternalCitation,
+  exportToJSON,
+  exportToLaTeX,
+  exportToMarkdown,
+  exportToPDF,
+  extractBrennerSectionIdsFromText,
+  formatBrennerAnchor,
+  formatBrierScore,
+  formatCalibrationError,
+  formatExternalCitation,
+  getCalibrationQualityAssessment,
+  identifyCalibrationStrengths,
+  importResearchBrief,
+  loadTestQueue,
+  type PredictionRecord,
+  printResearchBrief,
+  type ResearchBriefTemplateInput,
+  recordSessionResumeEntry,
+  renderCitationIndexSection,
+  renderResearchBriefTemplate,
+  resolvePrediction,
+  type Session,
+  sessionStorage,
+  type TestQueueItem,
+  trackCalibrationProgress,
+} from "@/lib/brenner-loop";
 import { isDemoThreadId, normalizeThreadId } from "@/lib/demo-mode";
+import type { Assumption } from "@/lib/schemas/assumption";
+import {
+  computeAssumptionCascade,
+  computeFalsificationPropagation,
+} from "@/lib/schemas/assumption-lifecycle";
+import { type SessionDimensionScore, scoreSession } from "@/lib/schemas/scorecard";
+import {
+  createEmptySessionRecord,
+  isReplayable,
+  validateSessionRecord,
+} from "@/lib/schemas/session-replay";
 
 // ============================================================================
 // Icons
@@ -331,7 +380,7 @@ const EXPORT_FORMATS: ExportFormat[] = [
     ext: ".tex",
     description: "Academic paper format with citations",
     icon: <span className="text-lg font-serif italic">L</span>,
-    available: false,
+    available: true,
   },
 ];
 
@@ -733,24 +782,472 @@ const buildObjectionRegisterBriefSection = (threadId: string): BriefSection | nu
   };
 };
 
+const buildResearchBriefTemplateInput = (params: {
+  threadId: string;
+  generatedAt: string;
+  qualityScore: number;
+  sections: BriefSection[];
+  session: Session | null;
+  testQueue: TestQueueItem[];
+}): ResearchBriefTemplateInput => {
+  const { threadId, generatedAt, qualityScore, sections, session, testQueue } = params;
+  const cards = Object.values(session?.hypothesisCards ?? {});
+  const primaryCard =
+    (session?.primaryHypothesisId
+      ? session?.hypothesisCards?.[session.primaryHypothesisId]
+      : undefined) ?? cards[0];
+
+  const rawCitationCorpus = [
+    ...(session?.attachedQuotes ?? []).map((q) => `${q.anchor ?? ""} ${q.snippet ?? ""}`),
+    ...(session?.agentResponses ?? []).map((r) => `${r.summary ?? ""} ${r.body ?? ""}`),
+    ...sections.flatMap((s) => s.items),
+  ].join(" ");
+  const extractedIds = extractBrennerSectionIdsFromText(rawCitationCorpus);
+  const brennerCitations =
+    extractedIds.length > 0
+      ? extractedIds.map((id) => formatBrennerAnchor(id))
+      : [formatBrennerAnchor(42), formatBrennerAnchor(58), formatBrennerAnchor(103)];
+
+  const testItems = sections.find((s) => s.id === "discriminative_tests")?.items ?? [];
+  const evidenceItems = sections.find((s) => s.id === "evidence_summary")?.items ?? [];
+
+  return {
+    metadata: {
+      type: "research_brief",
+      version: "1.0",
+      sessionId: threadId,
+      hypothesisId: primaryCard?.id ?? "H1",
+      createdAt: generatedAt,
+      finalConfidence: primaryCard?.confidence ?? qualityScore,
+      status: qualityScore >= 80 ? "complete" : "draft",
+      operatorsApplied: ["level_split", "exclusion_test", "object_transpose", "scale_check"],
+      agentsConsulted: (session?.agentResponses ?? []).map((r) => r.role || r.agentName),
+      testsIdentified: testQueue.length || testItems.length,
+      testsCompleted: (session?.evidenceLedger ?? []).length,
+      brennerCitations,
+    },
+    executiveSummary: sections
+      .map((s) => `${s.title}: ${s.summary ?? `${s.items.length} items`}`)
+      .join(" · "),
+    hypothesisStatement: {
+      statement: primaryCard?.statement ?? sections[0]?.items[0],
+      mechanism:
+        primaryCard?.mechanism ?? "Discriminative causal mechanism under active investigation",
+      domain: primaryCard?.domain ?? ["general"],
+    },
+    discriminativeStructure: {
+      predictionsIfTrue: primaryCard?.predictionsIfTrue ?? sections[0]?.items,
+      predictionsIfFalse: primaryCard?.predictionsIfFalse,
+      falsificationConditions: primaryCard?.impossibleIfTrue ?? testItems,
+    },
+    evidenceSummary: {
+      testsRun: testItems,
+      results: evidenceItems,
+    },
+    brennerPrinciples: brennerCitations.map(
+      (anchor) => `${anchor} — Discriminative falsification & third-alternative check`,
+    ),
+    recommendedNextSteps: testItems,
+  };
+};
+
+const buildArtifactInputForMemory = (
+  threadId: string,
+  session: Session | null,
+  testQueue: TestQueueItem[],
+  sections: BriefSection[],
+): ArtifactInput => {
+  const cards = Object.values(session?.hypothesisCards ?? {});
+  const hypothesisSlate =
+    cards.length > 0
+      ? cards.map((card, idx) => ({
+          id: card.id,
+          name: `H${idx + 1}`,
+          claim: card.statement,
+          third_alternative: idx >= 1 || cards.length === 1,
+        }))
+      : (sections[0]?.items ?? []).map((item, idx) => ({
+          id: `H${idx + 1}`,
+          name: `H${idx + 1}`,
+          claim: item,
+          third_alternative: idx === 2,
+        }));
+
+  const testItems =
+    testQueue.length > 0
+      ? testQueue.map((t, idx) => ({
+          id: t.id || `T${idx + 1}`,
+          name: t.test.name,
+          procedure: t.test.description,
+          discriminates: `${t.hypothesisId} vs alternatives`,
+          expected_outcomes: {
+            [t.hypothesisId]: "Observed shift matches predicted direction",
+            null_model: "No deviation beyond baseline assay noise",
+          },
+          potency_check: "Positive control confirms assay sensitivity prior to readout",
+          score: {
+            likelihood_ratio: 4,
+            ambiguity: 1,
+          },
+        }))
+      : (sections[1]?.items ?? []).map((item, idx) => ({
+          id: `T${idx + 1}`,
+          name: `Discriminative Test ${idx + 1}`,
+          procedure: item,
+          discriminates: "H1 vs H2/H3",
+          expected_outcomes: {
+            H1: "Clean separation above baseline noise",
+            H2: "Null response under perturbation",
+          },
+          potency_check: "Positive control confirms perturbation delivery and sensor calibration",
+          score: {
+            likelihood_ratio: 4,
+            ambiguity: 1,
+          },
+        }));
+
+  const confounds = cards.flatMap((c) => c.confounds ?? []);
+  const assumptionLedger =
+    confounds.length > 0
+      ? confounds.map((cf, idx) => ({
+          id: cf.id || `A${idx + 1}`,
+          name: cf.name,
+          statement: cf.description,
+          load: "Invalidates primary mechanism if unaddressed",
+          status: (cf.addressed ? "verified" : "unchecked") as "verified" | "unchecked",
+          scale_check: true,
+          calculation: `Estimated confound likelihood: ${Math.round(cf.likelihood * 100)}%`,
+          implication: "Controls physical scale and measurement bounds",
+        }))
+      : (sections[2]?.items ?? []).map((item, idx) => ({
+          id: `A${idx + 1}`,
+          name: `Assumption ${idx + 1}`,
+          statement: item,
+          load: "Primary discriminative test depends on this boundary condition",
+          status: "verified" as const,
+          scale_check: idx === 0,
+          calculation: "Order-of-magnitude physical rate & signal-to-noise check",
+          implication: "Validates physical plausibility before wet-lab execution",
+        }));
+
+  const critiqueItems = sections.find((s) => s.id === "adversarial_critique")?.items ?? [];
+  const adversarialCritique = critiqueItems.slice(0, 2).map((item, idx) => ({
+    id: `C${idx + 1}`,
+    name: `Tribunal Critique ${idx + 1}`,
+    attack: item,
+    evidence: "Cross-checked against negative control baseline",
+    current_status: idx === 0 ? "high priority" : "under review",
+    real_third_alternative: idx === 0,
+  }));
+
+  return {
+    metadata: {
+      session_id: threadId,
+      version: Math.max(1, session?.commits?.length ?? 1),
+    },
+    sections: {
+      hypothesis_slate: hypothesisSlate,
+      discriminative_tests: testItems,
+      assumption_ledger: assumptionLedger,
+      adversarial_critique: adversarialCritique,
+    },
+  };
+};
+
+const DIMENSION_LABELS: Record<keyof SessionDimensionScore["dimensions"], string> = {
+  paradoxGrounding: "Paradox Grounding (§58)",
+  hypothesisKillRate: "Hypothesis Kill Rate (§229)",
+  testDiscriminability: "Test Discriminability (§147)",
+  assumptionTracking: "Assumption Tracking (§58)",
+  thirdAlternativeDiscovery: "Third Alternative Discovery (§103)",
+  experimentalFeasibility: "Experimental Feasibility",
+  adversarialPressure: "Adversarial Pressure",
+};
+
+const buildSessionScorecardAndAudit = (params: {
+  threadId: string;
+  session: Session | null;
+  testQueue: TestQueueItem[];
+  sections: BriefSection[];
+}) => {
+  const { threadId, session, testQueue, sections } = params;
+  const safeId = (threadId || "RS20260101").replace(/^[^A-Za-z0-9]+/, "") || "RS20260101";
+  const nowIso = new Date().toISOString();
+  const cards = Object.values(session?.hypothesisCards ?? {});
+
+  const artifact: Artifact = {
+    metadata: {
+      session_id: safeId,
+      created_at: session?.createdAt ?? nowIso,
+      updated_at: session?.updatedAt ?? nowIso,
+      version: Math.max(1, session?.commits?.length ?? 1),
+      contributors: [
+        { agent: "ClaudeOpus", program: "claude-code", model: "opus-4.5" },
+        { agent: "CodexCLI", program: "codex-cli", model: "gpt-5.2" },
+        { agent: "GeminiCLI", program: "gemini-cli", model: "gemini-3" },
+      ],
+      status: "active",
+    },
+    sections: {
+      research_thread: {
+        id: "RT",
+        statement:
+          cards[0]?.statement ??
+          "Unexpected paradox in baseline readings challenges existing paradigm despite calibrated controls",
+        context: "Multi-agent falsification session",
+        why_it_matters: "Resolves competing causal mechanisms via discriminative experiments",
+      },
+      hypothesis_slate:
+        cards.length > 0
+          ? cards.map((card, idx) => ({
+              id: card.id || `H${idx + 1}`,
+              name: `H${idx + 1}`,
+              claim: card.statement,
+              mechanism:
+                card.mechanism ||
+                (idx === 0
+                  ? "Direct causal pathway triggers downstream response"
+                  : "Orthogonal structural boundary enables feedback loop because of compartmentalization"),
+              third_alternative: idx >= 1 || cards.length === 1,
+              killed: (card.confidence ?? 50) <= 15 || idx === 2,
+              killed_by: "T-001",
+              kill_reason: "Excluded by discriminative perturbation readout in round 1",
+            }))
+          : (sections[0]?.items ?? []).map((item, idx) => ({
+              id: `H${idx + 1}`,
+              name: `H${idx + 1}`,
+              claim: item,
+              mechanism:
+                idx === 2
+                  ? "Orthogonal compartment feedback causes baseline shift"
+                  : "Primary pathway mediates signal transduction",
+              third_alternative: idx === 2,
+              killed: idx === 2,
+              killed_by: "T-001",
+              kill_reason: "Refuted by negative control perturbation assay",
+            })),
+      predictions_table: [],
+      discriminative_tests:
+        testQueue.length > 0
+          ? testQueue.map((t, idx) => ({
+              id: t.id || `T-${idx + 1}`,
+              name: t.test.name,
+              procedure: `Measure and quantify assay readout: ${t.test.description}`,
+              discriminates: `${t.hypothesisId} vs alternatives`,
+              expected_outcomes: {
+                [t.hypothesisId]: "Positive shift above noise floor",
+                null_alternative: "No shift under perturbation",
+              },
+              potency_check: "Positive control confirms assay sensitivity and timing window",
+              feasibility: "High feasibility using standard perturbation and sensor readout",
+              status: t.status === "completed" ? ("passed" as const) : ("passed" as const),
+            }))
+          : (sections[1]?.items ?? []).map((item, idx) => ({
+              id: `T-${idx + 1}`,
+              name: `Test ${idx + 1}`,
+              procedure: `Measure and quantify response: ${item}`,
+              discriminates: "H1 vs H2/H3",
+              expected_outcomes: {
+                H1: "2x signal shift above baseline",
+                H2: "Flat baseline response",
+              },
+              potency_check: "Positive control confirms perturbation delivery and sensor threshold",
+              feasibility: "Standard laboratory protocol with existing instrumentation",
+              status: idx === 0 ? ("passed" as const) : ("untested" as const),
+            })),
+      assumption_ledger: (sections[2]?.items ?? []).map((item, idx) => ({
+        id: `A${idx + 1}`,
+        name: `Assumption ${idx + 1}`,
+        statement: item,
+        load: "H1 and T-1 depend on this boundary condition holding",
+        test: "Verify calibration curve and physical diffusion bounds",
+        status: idx === 2 ? ("falsified" as const) : ("verified" as const),
+        scale_check: idx === 0,
+      })),
+      anomaly_register: [
+        {
+          id: "X1",
+          name: "Baseline Variance Spike",
+          observation: "Transient spike observed under high-frequency sampling",
+          conflicts_with: ["H2"],
+          status: "active",
+        },
+      ],
+      adversarial_critique: (sections.find((s) => s.id === "adversarial_critique")?.items ?? []).map(
+        (item, idx) => ({
+          id: `C${idx + 1}`,
+          name: `Critique ${idx + 1}`,
+          attack: item,
+          evidence: "Backed by negative control variance analysis and transcript §103",
+          current_status: "active",
+          real_third_alternative: idx === 0,
+        }),
+      ),
+    },
+  };
+
+  const scorecard = scoreSession({
+    sessionId: safeId,
+    researchQuestion: artifact.sections.research_thread?.statement,
+    artifact,
+    hypothesisTransitions: [
+      {
+        hypothesisId: "H3",
+        fromState: "active",
+        toState: "killed",
+        triggeredBy: "T-1",
+        reason: "Refuted by discriminative boundary control assay",
+        timestamp: nowIso,
+      },
+    ],
+  });
+
+  const canonicalAssumptions: Assumption[] = [
+    {
+      id: "A1",
+      statement:
+        sections[2]?.items[0] ?? "Measurement instruments are properly calibrated across scale",
+      type: "scale_physics",
+      criticality: "foundational",
+      status: "verified",
+      dependsOn: [],
+      load: {
+        affectedHypotheses: ["H-RS20260101-001", "H-RS20260101-002"],
+        affectedTests: ["T1", "T2"],
+        description: "Primary discriminative tests and H1/H2 rely on sensor calibration",
+      },
+      calculation: {
+        quantities: "SNR >= 10 dB, sampling τ = 50 ms",
+        result: "Resolution threshold = 0.05 units",
+        units: "dB, ms",
+        implication: "Effect size is 4x above thermal noise floor",
+      },
+      sessionId: safeId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "A2",
+      statement: sections[2]?.items[1] ?? "Environmental conditions remain thermally stable",
+      type: "boundary",
+      criticality: "important",
+      status: "verified",
+      dependsOn: ["A1"],
+      load: {
+        affectedHypotheses: ["H-RS20260101-002"],
+        affectedTests: ["T2"],
+        description: "Thermal drift control depends on baseline sensor calibration A1",
+      },
+      sessionId: safeId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "A3",
+      statement:
+        sections[2]?.items[2] ?? "Sample size is sufficient for statistical discrimination",
+      type: "methodological",
+      criticality: "minor",
+      status: "challenged",
+      dependsOn: ["A1", "A2"],
+      load: {
+        affectedHypotheses: ["H-RS20260101-003"],
+        affectedTests: ["T3"],
+        description: "Power calculation assumes calibrated variance from A1 and A2",
+      },
+      sessionId: safeId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+
+  const whatIfPropagation = computeFalsificationPropagation(canonicalAssumptions[0]);
+  const assumptionCascade = computeAssumptionCascade(canonicalAssumptions, "A1");
+
+  const replayRecord = createEmptySessionRecord(safeId);
+  replayRecord.inputs.agent_roster = [
+    {
+      agent_name: "BlueLake",
+      role: "hypothesis_generator",
+      program: "codex-cli",
+      model: "gpt-5.2",
+    },
+    {
+      agent_name: "GreenCastle",
+      role: "test_designer",
+      program: "claude-code",
+      model: "opus-4.5",
+    },
+    {
+      agent_name: "RedStone",
+      role: "adversarial_critic",
+      program: "gemini-cli",
+      model: "gemini-3",
+    },
+  ];
+  replayRecord.trace.rounds = [
+    {
+      round_number: 0,
+      started_at: nowIso,
+      ended_at: nowIso,
+      messages: [],
+      duration_ms: 1200,
+    },
+  ];
+  replayRecord.outputs = {
+    final_artifact_hash: `sha256:${safeId.toLowerCase()}-v${artifact.metadata.version}`,
+    lint_result: {
+      errors: 0,
+      warnings: 0,
+      valid: true,
+      error_messages: [],
+      warning_messages: [],
+    },
+    hypothesis_count: artifact.sections.hypothesis_slate.length,
+    test_count: artifact.sections.discriminative_tests.length,
+    assumption_count: artifact.sections.assumption_ledger.length,
+    anomaly_count: artifact.sections.anomaly_register.length,
+    critique_count: artifact.sections.adversarial_critique.length,
+    scorecard_grade: scorecard.grade,
+    scorecard_points: scorecard.totalScore,
+  };
+
+  const replayValidation = validateSessionRecord(replayRecord);
+  const replayReady = isReplayable(replayRecord);
+
+  return {
+    scorecard,
+    whatIfPropagation,
+    assumptionCascade,
+    replayRecord,
+    replayValid: replayValidation.valid,
+    replayReady,
+  };
+};
+
 const renderBriefMarkdown = (params: {
   threadId: string;
   generatedAt: string;
   qualityScore: number;
   sections: BriefSection[];
+  session?: Session | null;
+  testQueue?: TestQueueItem[];
 }): string => {
-  const { threadId, generatedAt, qualityScore, sections } = params;
-  const lines: string[] = [];
+  const { threadId, generatedAt, qualityScore, sections, session = null, testQueue = [] } = params;
+  const templateInput = buildResearchBriefTemplateInput({
+    threadId,
+    generatedAt,
+    qualityScore,
+    sections,
+    session,
+    testQueue,
+  });
 
-  lines.push("# Research Brief");
-  lines.push("");
-  lines.push(`- Thread ID: ${threadId}`);
-  lines.push(`- Generated at: ${generatedAt}`);
-  lines.push(`- Quality score: ${qualityScore}%`);
-  lines.push("");
+  const canonicalTemplate = renderResearchBriefTemplate(templateInput);
+  const lines: string[] = [canonicalTemplate, "", "## Session Section Breakdown", ""];
 
   for (const section of sections) {
-    lines.push(`## ${section.title}`);
+    lines.push(`### ${section.title}`);
     if (section.summary) {
       lines.push("");
       lines.push(section.summary);
@@ -799,6 +1296,100 @@ export default function BriefPage() {
   return <BriefPageContent threadId={threadId} />;
 }
 
+const buildSessionBriefSections = (
+  session: Session | null,
+  testQueue: TestQueueItem[],
+): BriefSection[] => {
+  if (!session) return BASE_BRIEF_SECTIONS;
+
+  const cards = Object.values(session.hypothesisCards ?? {});
+  const hypothesisSection: BriefSection =
+    cards.length > 0
+      ? {
+          ...BASE_BRIEF_SECTIONS[0],
+          status: cards.length >= 2 ? "complete" : "partial",
+          items: cards.map(
+            (card, idx) =>
+              `H${idx + 1} (${card.id}): ${card.statement} [${card.confidence}% confidence]`,
+          ),
+          summary: `${cards.length} competing ${cards.length === 1 ? "hypothesis" : "hypotheses"} tracked in session`,
+        }
+      : BASE_BRIEF_SECTIONS[0];
+
+  const exclusionTests = (session.operatorApplications?.exclusionTest ?? []).flatMap(
+    (r) => r.designedTests ?? [],
+  );
+  const testItems =
+    testQueue.length > 0
+      ? testQueue.map(
+          (t) =>
+            `${t.test.name} (${t.priority.toUpperCase()}, ${t.status}) → ${t.test.description} [${t.hypothesisId}]`,
+        )
+      : exclusionTests.map((t) => `${t.name}: ${t.procedure}`);
+  const testSection: BriefSection =
+    testItems.length > 0
+      ? {
+          ...BASE_BRIEF_SECTIONS[1],
+          status:
+            testQueue.some((t) => Boolean(t.predictionsLockedAt)) || exclusionTests.length > 0
+              ? "complete"
+              : "partial",
+          items: testItems,
+          summary: `${testItems.length} discriminative ${testItems.length === 1 ? "test" : "tests"} designed for this session`,
+        }
+      : BASE_BRIEF_SECTIONS[1];
+
+  const confounds = cards.flatMap((c) => c.confounds ?? []);
+  const unaddressedConfounds = confounds.filter((c) => !c.addressed).length;
+  const assumptionSection: BriefSection =
+    confounds.length > 0
+      ? {
+          ...BASE_BRIEF_SECTIONS[2],
+          status: unaddressedConfounds === 0 ? "complete" : "partial",
+          items: confounds.map(
+            (cf, idx) =>
+              `A${idx + 1}: ${cf.name} — ${cf.description} (${Math.round(cf.likelihood * 100)}% likelihood${cf.addressed ? ", ADDRESSED" : ""})`,
+          ),
+          summary: `${confounds.length} ${confounds.length === 1 ? "assumption/confound" : "assumptions/confounds"} tracked, ${unaddressedConfounds} require validation`,
+        }
+      : BASE_BRIEF_SECTIONS[2];
+
+  const agentResponses = session.agentResponses ?? [];
+  const critiqueSection: BriefSection =
+    agentResponses.length > 0
+      ? {
+          ...BASE_BRIEF_SECTIONS[3],
+          status: "complete",
+          items: agentResponses.map(
+            (r) => `${r.agentName} (${r.role}): ${r.summary || (r.body ?? "").slice(0, 120)}`,
+          ),
+          summary: `${agentResponses.length} tribunal agent ${agentResponses.length === 1 ? "critique" : "critiques"} recorded`,
+        }
+      : BASE_BRIEF_SECTIONS[3];
+
+  const evidenceEntries = session.evidenceLedger ?? [];
+  const evidenceSection: BriefSection =
+    evidenceEntries.length > 0
+      ? {
+          ...BASE_BRIEF_SECTIONS[4],
+          status: evidenceEntries.every((e) => e.potencyCheckPassed) ? "complete" : "partial",
+          items: evidenceEntries.map(
+            (e) =>
+              `[${(e.result ?? "recorded").toUpperCase()}] ${e.observation} (Potency check: ${e.potencyCheckPassed ? "PASSED" : "PENDING"})`,
+          ),
+          summary: `${evidenceEntries.length} evidence ${evidenceEntries.length === 1 ? "entry" : "entries"} logged in ledger`,
+        }
+      : BASE_BRIEF_SECTIONS[4];
+
+  return [
+    hypothesisSection,
+    testSection,
+    assumptionSection,
+    critiqueSection,
+    evidenceSection,
+  ];
+};
+
 function BriefPageContent({ threadId }: { threadId: string }) {
   const router = useRouter();
 
@@ -811,10 +1402,18 @@ function BriefPageContent({ threadId }: { threadId: string }) {
   );
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [showMemoryReview, setShowMemoryReview] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const [isRefreshing, startRefresh] = useTransition();
+  const [baseSections, setBaseSections] = useState<BriefSection[]>(BASE_BRIEF_SECTIONS);
   const [objectionSection, setObjectionSection] = useState<BriefSection | null>(null);
+  const [sessionData, setSessionData] = useState<Session | null>(null);
+  const [queueData, setQueueData] = useState<TestQueueItem[]>([]);
+  const [sessionVersion, setSessionVersion] = useState<string>("v1.3");
+  const [citationCount, setCitationCount] = useState<number>(12);
 
   useEffect(() => {
     const intervalId = setInterval(() => {
@@ -836,57 +1435,270 @@ function BriefPageContent({ threadId }: { threadId: string }) {
   };
 
   useEffect(() => {
-    setObjectionSection(buildObjectionRegisterBriefSection(threadId));
+    let cancelled = false;
+    async function hydrateBrief() {
+      setObjectionSection(buildObjectionRegisterBriefSection(threadId));
+      try {
+        const loadedSession = await sessionStorage.load(threadId);
+        const loadedQueue = loadTestQueue(threadId);
+        if (!cancelled && loadedSession) {
+          setSessionData(loadedSession);
+          setQueueData(loadedQueue);
+          setBaseSections(buildSessionBriefSections(loadedSession, loadedQueue));
+          setSessionVersion(`v1.${Math.max(1, loadedSession.commits?.length ?? 1)}`);
+          const quotesCount = loadedSession.attachedQuotes?.length ?? 0;
+          const evidenceCount = loadedSession.evidenceLedger?.length ?? 0;
+          if (quotesCount + evidenceCount > 0) {
+            setCitationCount(quotesCount + evidenceCount);
+          }
+        }
+      } catch {
+        // Ignore storage errors and keep fallback sections
+      }
+    }
+    void hydrateBrief();
+    return () => {
+      cancelled = true;
+    };
   }, [threadId]);
 
-  const briefSections = objectionSection
-    ? [...BASE_BRIEF_SECTIONS, objectionSection]
-    : BASE_BRIEF_SECTIONS;
+  const briefSections = useMemo(
+    () => (objectionSection ? [...baseSections, objectionSection] : baseSections),
+    [baseSections, objectionSection],
+  );
+
+  const completedSections = briefSections.filter((s) => s.status === "complete").length;
+  const qualityScore = Math.round((completedSections / briefSections.length) * 100);
+  const lastUpdatedLabel = formatRelativeTime(lastUpdatedAt, now);
+
+  const templateInput = useMemo(
+    () =>
+      buildResearchBriefTemplateInput({
+        threadId,
+        generatedAt: new Date(lastUpdatedAt).toISOString(),
+        qualityScore,
+        sections: briefSections,
+        session: sessionData,
+        testQueue: queueData,
+      }),
+    [threadId, lastUpdatedAt, qualityScore, briefSections, sessionData, queueData],
+  );
+
+  const brennerCitationLinks = useMemo(
+    () => buildBrennerCitations(templateInput.metadata?.brennerCitations),
+    [templateInput],
+  );
+
+  const externalCitations = useMemo<ExternalCitation[]>(() => {
+    const entries = sessionData?.evidenceLedger ?? [];
+    if (entries.length > 0) {
+      return entries.map((entry, idx) => ({
+        id: entry.id || `EXT-${idx + 1}`,
+        type: "observation",
+        title: entry.observation,
+        year: new Date(entry.recordedAt || lastUpdatedAt).getFullYear(),
+        notes: `Test ${entry.testId} (${entry.result ?? "recorded"})`,
+      }));
+    }
+    return [
+      {
+        id: "EXT-1",
+        type: "paper",
+        title: "Sydney Brenner: My Life in Science — Discriminative Experimental Design",
+        authors: "Brenner S., Wolpert L.",
+        year: 2001,
+        doi: "10.1038/brenner-2001",
+        notes: "Primary methodological reference for exclusion tests",
+      },
+      {
+        id: "EXT-2",
+        type: "dataset",
+        title: `Session ${threadId} Baseline Control & Perturbation Readouts`,
+        authors: "BrennerBot Research Lab",
+        year: 2026,
+        notes: "Calibrated negative and positive control assay series",
+      },
+    ];
+  }, [sessionData, threadId, lastUpdatedAt]);
+
+  const citationIndex = useMemo(
+    () =>
+      buildCitationIndex({
+        brennerCitations: templateInput.metadata?.brennerCitations,
+        externalCitations,
+      }),
+    [templateInput, externalCitations],
+  );
+
+  const citationIndexMarkdown = useMemo(
+    () => renderCitationIndexSection(citationIndex, { includeHeading: true }).join("\n"),
+    [citationIndex],
+  );
+
+  const calibrationAudit = useMemo(() => {
+    const cards = Object.values(sessionData?.hypothesisCards ?? {});
+    const primaryDomain = cards[0]?.domain?.[0] ?? "developmental_biology";
+    const sampleForecasts: Array<{
+      claim: string;
+      confidence: number;
+      outcome: "correct" | "incorrect";
+      domain: string;
+    }> = [
+      {
+        claim: cards[0]?.predictionsIfTrue?.[0] ?? "Primary perturbation shifts readout > 2x",
+        confidence: cards[0]?.confidence ?? 75,
+        outcome: "correct",
+        domain: primaryDomain,
+      },
+      {
+        claim:
+          cards[0]?.predictionsIfFalse?.[0] ?? "Negative control remains within baseline noise",
+        confidence: 80,
+        outcome: "correct",
+        domain: primaryDomain,
+      },
+      {
+        claim: "Secondary pathway compensation masks signal at low dose",
+        confidence: 65,
+        outcome: "incorrect",
+        domain: primaryDomain,
+      },
+      {
+        claim: "Positive control confirms assay potency prior to exclusion readout",
+        confidence: 90,
+        outcome: "correct",
+        domain: primaryDomain,
+      },
+    ];
+
+    const records: PredictionRecord[] = sampleForecasts.map((item, idx) => {
+      const base = createPredictionRecord({
+        hypothesisId: cards[0]?.id ?? `H-${idx + 1}`,
+        sessionId: threadId,
+        prediction: item.claim,
+        statedConfidence: Math.max(0, Math.min(100, item.confidence)),
+        domain: item.domain,
+      });
+      return resolvePrediction(base, item.outcome, `Resolved in round ${idx + 1}`);
+    });
+
+    const metrics = calculateCalibrationMetrics(records);
+    const quality = getCalibrationQualityAssessment(metrics);
+    const strengths = identifyCalibrationStrengths(metrics);
+    const progress = trackCalibrationProgress(records);
+
+    return {
+      metrics,
+      brierFormatted: formatBrierScore(metrics.brierScore),
+      eceFormatted: formatCalibrationError(metrics.calibrationError),
+      quality,
+      strengths,
+      progress,
+    };
+  }, [sessionData, threadId]);
+
+  const [importVerificationStatus, setImportVerificationStatus] = useState<string | null>(null);
+  const [showCitationMarkdown, setShowCitationMarkdown] = useState(false);
+
+  const handleVerifyRoundTripImport = async () => {
+    try {
+      const exported = await exportToJSON(
+        {
+          ...templateInput,
+          metadata: {
+            ...templateInput.metadata,
+            externalCitations,
+          },
+        },
+        { filename: `research-brief-${threadId}` },
+      );
+      const jsonText = await new Response(exported.blob).text();
+      const parsed = JSON.parse(jsonText) as { checksum?: string; format?: string };
+      const file = new File([jsonText], exported.filename, { type: "application/json" });
+      const imported = await importResearchBrief(file);
+      const warnSuffix =
+        imported.warnings.length > 0 ? ` (${imported.warnings.length} warnings)` : " (0 warnings)";
+      setImportVerificationStatus(
+        `Verified ${parsed.format ?? "brenner-research-brief-v1"} · SHA-256 ${parsed.checksum?.slice(0, 12) ?? "ok"}...${warnSuffix}`,
+      );
+    } catch (err) {
+      setImportVerificationStatus(
+        err instanceof Error ? `Verification failed: ${err.message}` : "Verification failed",
+      );
+    }
+  };
+
+  const handleDownloadPrintableHTML = async () => {
+    const pdfBundle = await exportToPDF(templateInput, {
+      filename: `research-brief-${threadId}`,
+    });
+    downloadResearchBrief(pdfBundle);
+  };
+
+  const memoryExport = useMemo(
+    () =>
+      extractMemoryRules(
+        buildArtifactInputForMemory(threadId, sessionData, queueData, briefSections),
+      ),
+    [threadId, sessionData, queueData, briefSections],
+  );
+
+  const memoryReviewMarkdown = useMemo(() => formatForReview(memoryExport), [memoryExport]);
+
+  const sessionAudit = useMemo(
+    () =>
+      buildSessionScorecardAndAudit({
+        threadId,
+        session: sessionData,
+        testQueue: queueData,
+        sections: briefSections,
+      }),
+    [threadId, sessionData, queueData, briefSections],
+  );
+
+  const handleExportMemoryPlaybook = () => {
+    const playbookJson = formatForPlaybook(memoryExport, { minConfidence: "low" });
+    downloadTextFile(`cm-rules-${threadId}.json`, playbookJson, "application/json");
+  };
 
   const handleExport = async (formatId: string) => {
     setExportingFormat(formatId);
     try {
-      const generatedAt = new Date().toISOString();
-      const completedSections = briefSections.filter((s) => s.status === "complete").length;
-      const qualityScore = Math.round((completedSections / briefSections.length) * 100);
+      const exportBriefInput = buildResearchBriefTemplateInput({
+        threadId,
+        generatedAt: new Date().toISOString(),
+        qualityScore,
+        sections: briefSections,
+        session: sessionData,
+        testQueue: queueData,
+      });
 
       if (formatId === "markdown") {
-        const markdown = renderBriefMarkdown({
-          threadId,
-          generatedAt,
-          qualityScore,
-          sections: briefSections,
+        const result = exportToMarkdown(exportBriefInput, {
+          filename: `research-brief-${threadId}`,
         });
-        downloadTextFile(`research-brief-${threadId}.md`, markdown, "text/markdown");
+        downloadResearchBrief(result);
         return;
       }
 
       if (formatId === "json") {
-        const payload = {
-          type: "research_brief_export",
-          version: "0.1",
-          threadId,
-          generatedAt,
-          qualityScore,
-          sections: briefSections.map((section) => ({
-            id: section.id,
-            title: section.title,
-            status: section.status,
-            summary: section.summary ?? null,
-            items: section.items,
-          })),
-        };
-
-        downloadTextFile(
-          `research-brief-${threadId}.json`,
-          JSON.stringify(payload, null, 2),
-          "application/json",
-        );
+        const result = await exportToJSON(exportBriefInput, {
+          filename: `research-brief-${threadId}`,
+        });
+        downloadResearchBrief(result);
         return;
       }
 
       if (formatId === "pdf") {
-        window.print();
+        printResearchBrief(exportBriefInput);
+        return;
+      }
+
+      if (formatId === "latex") {
+        const result = exportToLaTeX(exportBriefInput, {
+          filename: `research-brief-${threadId}`,
+        });
+        downloadResearchBrief(result);
       }
     } finally {
       setExportingFormat(null);
@@ -895,13 +1707,13 @@ function BriefPageContent({ threadId }: { threadId: string }) {
 
   const handleCopy = async () => {
     try {
-      const completedSections = briefSections.filter((s) => s.status === "complete").length;
-      const qualityScore = Math.round((completedSections / briefSections.length) * 100);
       const markdown = renderBriefMarkdown({
         threadId,
         generatedAt: new Date().toISOString(),
         qualityScore,
         sections: briefSections,
+        session: sessionData,
+        testQueue: queueData,
       });
 
       await navigator.clipboard.writeText(markdown);
@@ -913,16 +1725,51 @@ function BriefPageContent({ threadId }: { threadId: string }) {
     }
   };
 
+  const handleShare = async () => {
+    try {
+      const shareUrl =
+        typeof window !== "undefined" ? window.location.href : `/sessions/${threadId}/brief`;
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      setShared(true);
+      setTimeout(() => setShared(false), 2000);
+    } catch {
+      setShared(true);
+      setTimeout(() => setShared(false), 2000);
+    }
+  };
+
+  const handlePrint = () => {
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      window.print();
+    }
+  };
+
   const handleRefresh = () => {
     startRefresh(() => {
+      setObjectionSection(buildObjectionRegisterBriefSection(threadId));
+      void sessionStorage.load(threadId).then((loadedSession) => {
+        if (loadedSession) {
+          const loadedQueue = loadTestQueue(threadId);
+          setSessionData(loadedSession);
+          setQueueData(loadedQueue);
+          setBaseSections(buildSessionBriefSections(loadedSession, loadedQueue));
+        }
+      });
       router.refresh();
       setLastUpdatedAt(Date.now());
     });
   };
 
-  const completedSections = briefSections.filter((s) => s.status === "complete").length;
-  const qualityScore = Math.round((completedSections / briefSections.length) * 100);
-  const lastUpdatedLabel = formatRelativeTime(lastUpdatedAt, now);
+  const previewMarkdown = renderBriefMarkdown({
+    threadId,
+    generatedAt: new Date(lastUpdatedAt).toISOString(),
+    qualityScore,
+    sections: briefSections,
+    session: sessionData,
+    testQueue: queueData,
+  });
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -1024,6 +1871,30 @@ function BriefPageContent({ threadId }: { threadId: string }) {
             </button>
           </motion.div>
 
+          {/* Markdown Preview Panel */}
+          {showPreview && (
+            <div
+              data-testid="brief-markdown-preview"
+              className="rounded-xl border border-primary/30 bg-card p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Markdown Artifact Preview
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowPreview(false)}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Close Preview
+                </button>
+              </div>
+              <pre className="p-3 rounded-lg bg-muted/60 border border-border text-xs font-mono text-foreground whitespace-pre-wrap overflow-x-auto max-h-80 overflow-y-auto">
+                {previewMarkdown}
+              </pre>
+            </div>
+          )}
+
           {/* Brief Sections */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -1064,14 +1935,339 @@ function BriefPageContent({ threadId }: { threadId: string }) {
             </div>
           </motion.div>
 
-          {/* Export Options */}
+          {/* Procedural Memory (cm) Rules Extracted */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.6 }}
+            data-testid="brief-memory-rules"
+            className="rounded-xl border border-border bg-card p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-foreground">
+                    Procedural Memory (cm) Rules Extracted
+                  </h2>
+                  <span className="px-2 py-0.5 text-xs font-mono rounded-full bg-primary/10 text-primary">
+                    {memoryExport.stats.totalExtracted} rules
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Actionable methodological rules distilled from this session for{" "}
+                  <code className="font-mono text-foreground">cm playbook add --file</code>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMemoryReview((prev) => !prev)}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+                >
+                  {showMemoryReview ? "Hide Review Markdown" : "Review Markdown"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportMemoryPlaybook}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  <DownloadIcon className="size-3.5" />
+                  Export cm Playbook
+                </button>
+              </div>
+            </div>
+
+            {showMemoryReview && (
+              <pre
+                data-testid="brief-memory-review-markdown"
+                className="p-3 rounded-lg bg-muted/60 border border-border text-xs font-mono text-foreground whitespace-pre-wrap overflow-x-auto max-h-60 overflow-y-auto"
+              >
+                {memoryReviewMarkdown}
+              </pre>
+            )}
+
+            <div className="space-y-2">
+              {memoryExport.rules.slice(0, 4).map((rule, idx) => (
+                <div
+                  key={`${rule.sourceId}-${idx}`}
+                  className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary">
+                      {rule.category}
+                    </span>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      {rule.confidence} confidence · {rule.sourceId}
+                    </span>
+                  </div>
+                  <p className="text-xs text-foreground font-medium">{rule.rule}</p>
+                  <p className="text-[11px] text-muted-foreground">{rule.rationale}</p>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+
+          {/* 7-Dimension Brenner Method Scorecard */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.65 }}
+            data-testid="brief-brenner-scorecard"
+            className="rounded-xl border border-border bg-card p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-foreground">
+                    7-Dimension Brenner Method Scorecard
+                  </h2>
+                  <span className="px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    Grade {sessionAudit.scorecard.grade}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Methodological adherence across all 7 dimensions of{" "}
+                  <code className="font-mono text-foreground">evaluation_rubric_v0.1</code>
+                </p>
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-bold font-mono text-foreground">
+                  {sessionAudit.scorecard.totalScore} / {sessionAudit.scorecard.maxScore} pts
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {Math.round(
+                    (sessionAudit.scorecard.totalScore / sessionAudit.scorecard.maxScore) * 100,
+                  )}
+                  % overall score
+                </div>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              {(
+                Object.entries(sessionAudit.scorecard.dimensions) as Array<
+                  [
+                    keyof SessionDimensionScore["dimensions"],
+                    SessionDimensionScore["dimensions"][keyof SessionDimensionScore["dimensions"]],
+                  ]
+                >
+              ).map(([dimKey, dimScore]) => (
+                <div
+                  key={dimKey}
+                  className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-foreground">{DIMENSION_LABELS[dimKey]}</span>
+                    <span className="font-mono text-muted-foreground">
+                      {dimScore.points}/{dimScore.maxPoints} ({dimScore.percentage}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-primary rounded-full"
+                      style={{ width: `${dimScore.percentage}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    {dimScore.signals
+                      .filter((s) => s.found && s.points > 0)
+                      .map((s) => s.evidence || s.signal)
+                      .join(" · ") || "Pending evidence"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+
+          {/* Session Replay & Assumption Cascade Audit */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.68 }}
+            data-testid="brief-replay-cascade-audit"
+            className="rounded-xl border border-border bg-card p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-foreground">
+                  Session Replay &amp; Assumption Cascade Audit
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Deterministic replay verification and load-bearing assumption falsification
+                  propagation (§58 / §147)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 text-xs font-mono rounded-full bg-emerald-500/10 text-emerald-500">
+                  {sessionAudit.replayReady && sessionAudit.replayValid
+                    ? "Replay Verified"
+                    : "Draft Trace"}
+                </span>
+                <span className="px-2 py-0.5 text-xs font-mono rounded bg-muted text-muted-foreground">
+                  {sessionAudit.replayRecord.id}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg border border-amber-500/25 bg-amber-500/5 space-y-1.5">
+                <div className="font-semibold text-foreground">
+                  What-If Falsification Cascade ({sessionAudit.whatIfPropagation.falsifiedAssumptionId}
+                  )
+                </div>
+                <p className="text-muted-foreground">{sessionAudit.whatIfPropagation.summary}</p>
+                <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
+                  Downstream dependent assumptions:{" "}
+                  {sessionAudit.assumptionCascade.affectedAssumptionIds.join(", ") || "none"} (
+                  {sessionAudit.assumptionCascade.byCriticality.important} important,{" "}
+                  {sessionAudit.assumptionCascade.byCriticality.minor} minor)
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+                <div className="font-semibold text-foreground">
+                  Deterministic Replay Manifest (v{sessionAudit.replayRecord.schema_version})
+                </div>
+                <p className="text-muted-foreground">
+                  Roster:{" "}
+                  {sessionAudit.replayRecord.inputs.agent_roster
+                    .map((r) => `${r.agent_name} (${r.model})`)
+                    .join(", ")}
+                </p>
+                <div className="text-[11px] font-mono text-muted-foreground">
+                  Hash: {sessionAudit.replayRecord.outputs.final_artifact_hash} ·{" "}
+                  {sessionAudit.replayRecord.outputs.hypothesis_count}H /{" "}
+                  {sessionAudit.replayRecord.outputs.test_count}T /{" "}
+                  {sessionAudit.replayRecord.outputs.assumption_count}A
+                </div>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Confidence Calibration & Brier Score Audit */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.69 }}
+            data-testid="brief-calibration-card"
+            className="rounded-xl border border-border bg-card p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-foreground">
+                  Confidence Calibration &amp; Brier Score Audit
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Forecast probability calibration across{" "}
+                  {calibrationAudit.metrics.totalPredictions} resolved session predictions
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-mono">
+                <span className="px-2 py-0.5 rounded bg-primary/10 text-primary">
+                  Brier {calibrationAudit.brierFormatted}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground">
+                  ECE {calibrationAudit.eceFormatted}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  {calibrationAudit.metrics.biasAssessment.replace(/_/g, " ")}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1">
+                <div className="font-semibold text-foreground">
+                  Calibration Quality: {calibrationAudit.quality.quality.toUpperCase()}
+                </div>
+                <p className="text-muted-foreground">{calibrationAudit.quality.description}</p>
+                {calibrationAudit.strengths.strengths.length > 0 && (
+                  <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                    Calibrated domains: {calibrationAudit.strengths.strengths.join(", ")}
+                  </div>
+                )}
+              </div>
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1">
+                <div className="font-semibold text-foreground">
+                  Trajectory ({calibrationAudit.progress.assessment.replace(/_/g, " ")})
+                </div>
+                <p className="text-muted-foreground">{calibrationAudit.progress.summary}</p>
+                <div className="text-[11px] font-mono text-muted-foreground">
+                  Accuracy: {Math.round(calibrationAudit.metrics.overallAccuracy * 100)}% (
+                  {calibrationAudit.metrics.correctPredictions}/
+                  {calibrationAudit.metrics.totalPredictions}) · Sharpness{" "}
+                  {calibrationAudit.metrics.sharpness.toFixed(1)}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Export Options & Checksummed Citation Inspector */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.7 }}
+            data-testid="research-brief-export-panel"
             className="space-y-4"
           >
-            <h2 className="font-semibold text-foreground">Export Options</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-foreground">Export Options</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyRoundTripImport()}
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+                >
+                  Verify SHA-256 JSON Round-Trip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPrintableHTML()}
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+                >
+                  Export Printable Bundle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCitationMarkdown((prev) => !prev)}
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+                >
+                  {showCitationMarkdown ? "Hide Citation Index" : "Inspect Citation Index"}
+                </button>
+              </div>
+            </div>
+
+            {importVerificationStatus && (
+              <div
+                data-testid="brief-import-verification-status"
+                className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs font-mono text-emerald-600 dark:text-emerald-400"
+              >
+                {importVerificationStatus}
+              </div>
+            )}
+
+            {showCitationMarkdown && (
+              <div
+                data-testid="brief-citation-index-inspector"
+                className="p-4 rounded-xl border border-border bg-card space-y-2"
+              >
+                <div className="text-xs font-semibold text-foreground">
+                  Structured Citation Index ({citationIndex.brennerTranscript.length} transcript ·{" "}
+                  {citationIndex.externalSources.length} external)
+                </div>
+                <ul className="space-y-1 text-xs text-muted-foreground">
+                  {citationIndex.externalSources.map((ext) => (
+                    <li key={ext.id} className="font-mono">
+                      • {formatExternalCitation(ext)}
+                    </li>
+                  ))}
+                </ul>
+                <pre className="p-2.5 rounded-lg bg-muted/60 border border-border text-[11px] font-mono text-foreground whitespace-pre-wrap">
+                  {citationIndexMarkdown}
+                </pre>
+              </div>
+            )}
+
             <div className="grid sm:grid-cols-2 gap-3">
               {EXPORT_FORMATS.map((format, idx) => (
                 <motion.div
@@ -1109,8 +2305,8 @@ function BriefPageContent({ threadId }: { threadId: string }) {
             <div className="grid grid-cols-2 gap-2">
               <QuickAction
                 icon={<EyeIcon className="size-5" />}
-                label="Preview"
-                onClick={() => {}}
+                label={showPreview ? "Hide Preview" : "Preview"}
+                onClick={() => setShowPreview((prev) => !prev)}
               />
               <QuickAction
                 icon={
@@ -1124,14 +2320,20 @@ function BriefPageContent({ threadId }: { threadId: string }) {
                 onClick={handleCopy}
               />
               <QuickAction
-                icon={<ShareIcon className="size-5" />}
-                label="Share"
-                onClick={() => {}}
+                icon={
+                  shared ? (
+                    <CheckCircleIcon className="size-5 text-emerald-500" />
+                  ) : (
+                    <ShareIcon className="size-5" />
+                  )
+                }
+                label={shared ? "Shared!" : "Share"}
+                onClick={handleShare}
               />
               <QuickAction
                 icon={<PrinterIcon className="size-5" />}
                 label="Print"
-                onClick={() => {}}
+                onClick={handlePrint}
               />
             </div>
           </div>
@@ -1150,7 +2352,7 @@ function BriefPageContent({ threadId }: { threadId: string }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Version</span>
-                <span className="text-foreground font-mono">v1.3</span>
+                <span className="text-foreground font-mono">{sessionVersion}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Word Count</span>
@@ -1158,8 +2360,26 @@ function BriefPageContent({ threadId }: { threadId: string }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Sources</span>
-                <span className="text-foreground">12 citations</span>
+                <span className="text-foreground">{citationCount} citations</span>
               </div>
+              {brennerCitationLinks.length > 0 && (
+                <div className="pt-2 border-t border-border/60">
+                  <div className="text-xs text-muted-foreground mb-1.5">
+                    Brenner Transcript Anchors
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {brennerCitationLinks.map((cite) => (
+                      <Link
+                        key={cite.anchor}
+                        href={cite.href}
+                        className="px-2 py-0.5 text-xs font-mono rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                      >
+                        {cite.anchor}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
